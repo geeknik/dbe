@@ -1,10 +1,6 @@
 import unittest
-import sys
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
-from main import validate_ip, validate_url, Config
+from main import validate_ip, validate_url
 
 class TestValidation(unittest.TestCase):
 

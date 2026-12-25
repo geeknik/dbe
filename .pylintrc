@@ -1,9 +1,8 @@
 [MAIN]
-extension-pkg-whitelist=numpy,nmap
+extension-pkg-whitelist=numpy,nmap,python_nmap
 
 [MESSAGES CONTROL]
 disable=
-    import-error,
     logging-fstring-interpolation,
     missing-module-docstring,
     missing-class-docstring,
@@ -13,15 +12,7 @@ disable=
     too-many-positional-arguments,
     global-statement,
     global-variable-not-assigned,
-    unused-argument,
-    no-else-return,
-    broad-exception-caught,
-    wrong-import-order,
-    wrong-import-position,
-    subprocess-run-check,
-    unspecified-encoding,
-    unused-variable,
-    unused-import
+    broad-exception-caught
 
 [FORMAT]
 max-line-length=120

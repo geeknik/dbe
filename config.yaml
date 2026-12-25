@@ -19,6 +19,12 @@ network:
   port: 8080
   netcat_binary: "/bin/nc"
   connection_timeout: 5
+  max_scan_workers: 8
+  scan_timeout: 5
+  max_cidr_hosts: 1024
+
+simulation:
+  allow_live_actions: false
 
 payload:
   max_size_mb: 10

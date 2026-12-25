@@ -16,7 +16,7 @@ The Q-learning algorithm uses a Q-table to keep track of the expected rewards fo
 
 ## Requirements
 
-- **Python 3.6+**
+- **Python 3.9+**
 - **Libraries:** See `requirements.txt` for full list
 
 ### Installation
@@ -44,6 +44,7 @@ python main.py <ip_range> --payload-url <payload_url> [options]
 - **--port:** The port to connect to on the remote server (default: 8080)
 - **--load-model:** Load Q-table from previous training session
 - **--no-save:** Do not save Q-table after training
+- **--allow-live-actions:** Enable real network scanning and netcat execution (disabled by default; requires an explicit --remote-server)
 
 ### Examples
 
@@ -64,12 +65,13 @@ Edit `config.yaml` to customize hyperparameters:
 - **Learning parameters:** max_episodes, learning_rate, discount_factor, exploration_decay
 - **Rewards:** success/failure rewards
 - **Memory:** long-term memory capacity
-- **Network:** remote server, port, connection settings
+- **Network:** remote server, port, connection/scan timeouts, bounded worker count, CIDR host limit
+- **Simulation:** allow_live_actions (false by default; all infection and propagation is simulated unless explicitly enabled)
 - **Logging:** log level, output file
 
 ### Learning Techniques
 
-1. **Curriculum Learning:** The agent sorts IP addresses by complexity (last octet) to progress from simpler to more complex targets, allowing for gradual learning and adaptation.
+1. **Curriculum Learning:** Targets (individual IPv4/IPv6 addresses and bounded CIDR blocks, up to 1024 hosts) are sorted numerically by IP value.
 
 2. **Memory Augmentation:** The agent maintains an indexed long-term memory (capacity: 1000) of past experiences, which it uses to make more informed decisions. Best actions are retrieved in O(1) time.
 
@@ -91,9 +93,9 @@ Edit `config.yaml` to customize hyperparameters:
 ### Actions
 
 The agent can perform 5 actions:
-- **try_infect (0):** Attempt to compromise target via netcat reverse shell
-- **perform_self_healing (1):** Restore from backup and restart
-- **propagate (2):** Scan network and infect vulnerable machines
+- **try_infect (0):** Simulate compromising the target; with --allow-live-actions, run a netcat reverse shell to --remote-server:--port
+- **perform_self_healing (1):** No-op self-healing simulation (does not copy files or restart the process)
+- **propagate (2):** Simulate propagation; with --allow-live-actions, run a bounded nmap scan and attempt infection on hosts with open ports
 - **check_self_awareness (3):** Monitor memory usage (max: 100MB)
 - **explore_environment (4):** Gather hostname and IP information
 
@@ -125,13 +127,13 @@ State transitions depend on action taken:
 - Error handling and recovery
 
 🔄 **Partial Implementation:**
-- Payload download (functional but not integrated with actual exploitation)
+- Payload download (validated and size-bounded, not integrated with exploitation)
 
 ❌ **Not Implemented:**
 - Multi-task learning (single task only)
 - Deep neural network function approximation
 - Advanced vulnerability scanning beyond port checks
-- Real exploitation (simulation only)
+- Real exploitation in default mode (simulation only; explicit --allow-live-actions opts into live netcat/nmap behavior)
 
 ## Development
 
@@ -143,11 +145,18 @@ pytest tests/ -v
 
 ### Code Structure
 
-- `main.py` - Main agent implementation
-- `config.yaml` - Hyperparameter configuration
+- `main.py` - Main Python agent implementation
+- `src/main.rs` - Rust implementation of the agent
+- `config.yaml` - Hyperparameter and simulation configuration
 - `requirements.txt` - Python dependencies
 - `tests/` - Unit test suite
-- `IMPROVEMENTS.md` - Detailed changelog
+
+### Python vs Rust
+
+Both implementations share the core policy (numeric curriculum ordering, symbolic rules, state transitions, exploration-first action choice) and default to simulation; `--allow-live-actions` is required for live network activity. They are not feature-identical:
+
+- `main.py`: full agent with `config.yaml`, validated payload download, bounded nmap scanning, and atomic Q-table persistence.
+- `src/main.rs`: lightweight standalone Rust agent with hardcoded hyperparameters and no config file, payload download, or Q-table persistence; uses `ps`, `hostname`, and `ip` for environment checks.
 
 ### Logging
 

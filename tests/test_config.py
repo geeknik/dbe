@@ -1,10 +1,8 @@
-import unittest
-import sys
-import tempfile
-import yaml
 from pathlib import Path
+import tempfile
+import unittest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
+import yaml
 
 from main import Config
 
