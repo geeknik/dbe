@@ -75,6 +75,19 @@ class TestCiAndLintGates(unittest.TestCase):
         for dep in deps:
             self.assertIn(f'use {dep}', source, f'Unused Cargo dependency: {dep}')
 
+    def test_readme_flowchart_block_is_well_formed(self):
+        readme = (REPO_ROOT / 'README.md').read_text()
+        match = re.search(r'```mermaid\n(.*?)\n```', readme, re.DOTALL)
+        self.assertIsNotNone(match)
+        diagram = match.group(1)
+        self.assertTrue(diagram.startswith('flowchart TD'))
+        for line in diagram.splitlines():
+            self.assertEqual(line.count('"') % 2, 0, f'Unbalanced quotes: {line}')
+        self.assertEqual(diagram.count('['), diagram.count(']'))
+        self.assertEqual(diagram.count('{'), diagram.count('}'))
+        for token in ('ALLOW_LIVE_ACTIONS', 'choose_action', 'SARSA', 'download_payload'):
+            self.assertIn(token, diagram)
+
 
 if __name__ == '__main__':
     unittest.main()

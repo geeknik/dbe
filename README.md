@@ -10,9 +10,43 @@ In simpler terms, the script is like a game where the agent learns to take actio
 
 ## How It Works
 
-The script takes a list of IP addresses as input and scans them to see if they are vulnerable to a specific exploit. If a vulnerable machine is found, the agent tries to infect it by connecting to a remote server and executing a payload. The agent performs periodic self-healing actions to ensure smooth operation and propagates to other machines to spread the infection.
+The script takes a list of IP addresses or bounded CIDR blocks and trains a Q-learning agent over a bounded number of episodes. Targets are validated, normalized, deduplicated, and sorted numerically before training; the payload URL, if provided, is downloaded with scheme, redirect, size, and timeout limits.
 
-The Q-learning algorithm uses a Q-table to keep track of the expected rewards for each action in each state and updates the Q-table based on the rewards received for each action taken. The agent balances exploration and exploitation of the environment using a decaying exploration probability.
+All actions are **simulated by default**: no nmap scan, netcat connection, or file copy occurs unless `--allow-live-actions` is set together with an explicit, non-default `--remote-server`. In live mode, scanning uses bounded worker counts and host timeouts, and command execution has a timeout. Self-healing remains a no-op simulation in both implementations.
+
+Each training step chooses an action (exploration first, then long-term memory, symbolic rules, and learned Q-values), executes it to obtain a reward and a next state even when the action fails, then applies a SARSA Q-update and stores the experience in long-term memory. Exploration decays per episode; the Q-table is validated on load and saved atomically with `0600` permissions unless `--no-save` is set.
+
+```mermaid
+flowchart TD
+    Start["CLI args + config.yaml"] --> Setup["setup_training"]
+
+    Setup --> Targets["curriculum_learning_setup<br/>validate IPs/CIDR, cap 1024 hosts,<br/>numeric sort, dedupe"]
+    Setup --> Payload["download_payload<br/>scheme + redirect checks,<br/>size and timeout caps"]
+
+    Targets --> Episode["Episode loop: max_episodes"]
+    Payload --> Episode
+
+    Episode --> Target["For each target IP"]
+    Target --> Guard{"step cap, state cap,<br/>memory check pass?"}
+    Guard -- no --> Periodic
+    Guard -- yes --> Choose["choose_action, in order:<br/>1. explore if rand below epsilon<br/>2. LTM best action<br/>3. symbolic rule: n below 10 -> 0,<br/>n below 50 -> 2, else 1<br/>4. argmax Q[s], else random"]
+
+    Choose --> Action["take_action -> reward + next_state<br/>state advances even on failure<br/>0 infect, 1 heal, 2 propagate,<br/>3 self-awareness, 4 environment"]
+    Action --> Gate{"ALLOW_LIVE_ACTIONS?"}
+    Gate -- "false (default)" --> Sim["Simulated effect:<br/>no network or subprocess"]
+    Gate -- "true + explicit remote server" --> Live["Live I/O behind bounds:<br/>nmap host timeout, worker cap,<br/>netcat timeout / connect_timeout"]
+
+    Sim --> Update["SARSA update Q[s][a],<br/>store experience in LTM"]
+    Live --> Update
+    Update --> Target
+
+    Periodic{"episode % 10 == 0?"}
+    Periodic -- yes --> Propagate["propagate(ip_range)<br/>simulated unless opted in"]
+    Periodic -- no --> Decay
+    Propagate --> Decay["decay epsilon;<br/>atomic Q-table save every 100 episodes"]
+    Decay --> Episode
+    Episode --> Final["finalize_training:<br/>save Q-table atomically, 0600<br/>(unless --no-save)"]
+```
 
 ## Requirements
 
