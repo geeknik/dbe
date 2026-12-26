@@ -45,7 +45,7 @@ flowchart TD
     Periodic -- no --> Decay
     Propagate --> Decay["decay epsilon;<br/>atomic Q-table save every 100 episodes"]
     Decay --> Episode
-    Episode --> Final["finalize_training:<br/>save Q-table atomically, 0600<br/>(unless --no-save)"]
+    Episode -- "after max_episodes" --> Final["finalize_training:<br/>save Q-table atomically, 0600<br/>(unless --no-save)"]
 ```
 
 ## Requirements
