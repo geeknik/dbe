@@ -42,6 +42,19 @@ class TestCiAndLintGates(unittest.TestCase):
         self.assertNotIn('3.9', lint_versions, 'Python 3.9 is unavailable on ubuntu-latest')
         self.assertTrue(lint_versions)
 
+        uses = {
+            step['uses']
+            for job in jobs.values() for step in job['steps'] if 'uses' in step
+        }
+        self.assertEqual(
+            sorted(a for a in uses if a.startswith('actions/checkout@')),
+            ['actions/checkout@v5'],
+        )
+        self.assertEqual(
+            sorted(a for a in uses if a.startswith('actions/setup-python@')),
+            ['actions/setup-python@v6'],
+        )
+
         lint_run = '\n'.join(step.get('run', '') for step in jobs['python-lint']['steps'])
         self.assertIn('requirements.txt', lint_run)
         self.assertIn('pylint', lint_run)
