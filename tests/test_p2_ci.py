@@ -88,6 +88,30 @@ class TestCiAndLintGates(unittest.TestCase):
         for token in ('ALLOW_LIVE_ACTIONS', 'choose_action', 'Q-learning', 'download_payload'):
             self.assertIn(token, diagram)
 
+    def test_rust_constants_match_config_yaml_defaults(self):
+        config = yaml.safe_load((REPO_ROOT / 'config.yaml').read_text())
+        source = (REPO_ROOT / 'src/main.rs').read_text()
+        expected = {
+            'MAX_EPISODES': config['learning']['max_episodes'],
+            'MAX_STATE': config['learning']['max_state'],
+            'REWARD_SUCCESS': config['rewards']['success'],
+            'REWARD_FAILURE': config['rewards']['failure'],
+            'GOAL_BONUS': config['rewards']['goal_bonus'],
+            'INITIAL_LEARNING_RATE': config['learning']['learning_rate'],
+            'ALPHA_SCALE': config['learning']['alpha_scale'],
+            'DISCOUNT_FACTOR': config['learning']['discount_factor'],
+            'INITIAL_EXPLORATION_PROBABILITY': config['learning']['initial_exploration_probability'],
+            'EXPLORATION_DECAY': config['learning']['exploration_decay'],
+            'EPSILON_MIN': config['learning']['epsilon_min'],
+            'SYMBOLIC_PRIOR': config['learning']['symbolic_prior'],
+            'RISK_PER_STATE': config['simulation']['risk_per_state'],
+            'SIMULATION_SEED': config['simulation']['seed'],
+        }
+        for name, value in expected.items():
+            match = re.search(rf'^const {name}: [\w<>]+ = (-?[0-9.]+);$', source, re.MULTILINE)
+            self.assertIsNotNone(match, f'Missing Rust constant: {name}')
+            self.assertAlmostEqual(float(match.group(1)), float(value), places=12, msg=name)
+
 
 if __name__ == '__main__':
     unittest.main()

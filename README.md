@@ -202,10 +202,10 @@ pytest tests/ -v
 
 ### Python vs Rust
 
-Both implementations share the core policy (numeric curriculum ordering, symbolic rules, state transitions, exploration-first action choice) and default to simulation; `--allow-live-actions` is required for live network activity. They are not feature-identical:
+Both implementations share the same core Q-learning algorithm: ε-greedy action selection over learned Q-values (symbolic prior seeds untrained states; LTM and symbolic rules only break ties), off-policy Q-learning updates `Q[s][a] += α(r + γ max Q[s'] − Q[s][a])` with terminal target `r`, per-state-action Robbins-Monro step sizes, GLIE exploration decay with `epsilon_min`, and a seeded state-dependent simulation reward model with a terminal goal bonus. Both default to simulation; `--allow-live-actions` is required for live network activity. They are not feature-identical:
 
-- `main.py`: full agent with `config.yaml`, validated payload download, bounded nmap scanning, and atomic Q-table persistence.
-- `src/main.rs`: lightweight standalone Rust agent with hardcoded hyperparameters and no config file, payload download, or Q-table persistence; uses `ps`, `hostname`, and `ip` for environment checks.
+- `main.py`: reads `config.yaml`, validates and downloads the payload, performs bounded nmap scanning, checks process memory before each step, and persists Q-tables atomically.
+- `src/main.rs`: hardcodes the `config.yaml` defaults (no YAML parser), has no payload download or Q-table persistence, uses bounded TCP connects and `ps`/`hostname`/`ip` for live checks, and omits the per-step memory guard.
 
 ### Logging
 
