@@ -175,11 +175,18 @@ MAX_EPISODES = config.get('learning', 'max_episodes', default=1000)
 MAX_STATE = config.get('learning', 'max_state', default=10000)
 REWARD_SUCCESS = config.get('rewards', 'success', default=10)
 REWARD_FAILURE = config.get('rewards', 'failure', default=-5)
+INITIAL_LEARNING_RATE = config.get('learning', 'learning_rate', default=0.1)
+ALPHA_SCALE = max(1, int(config.get('learning', 'alpha_scale', default=20)))
 DISCOUNT_FACTOR = config.get('learning', 'discount_factor', default=0.9)
-LEARNING_RATE = config.get('learning', 'learning_rate', default=0.1)
 MAX_MEMORY = config.get('memory', 'max_memory_mb', default=100)
 INITIAL_EXPLORATION_PROBABILITY = config.get('learning', 'initial_exploration_probability', default=1.0)
 EXPLORATION_DECAY = config.get('learning', 'exploration_decay', default=0.995)
+EPSILON_MIN = float(config.get('learning', 'epsilon_min', default=0.01))
+SYMBOLIC_PRIOR = float(config.get('learning', 'symbolic_prior', default=1.0))
+GOAL_BONUS = float(config.get('rewards', 'goal_bonus', default=200))
+RISK_PER_STATE = float(config.get('simulation', 'risk_per_state', default=0.01))
+SIMULATION_SEED = int(config.get('simulation', 'seed', default=42))
+Q_VISITS: Dict[Tuple[State, int], int] = {}
 
 REMOTE_SERVER = config.get('network', 'remote_server', default='example.com')
 PORT = config.get('network', 'port', default=8080)
@@ -199,6 +206,35 @@ action_map = {
 }
 
 
+class SimulationEnvironment:
+    """Seeded, state-dependent simulation of action outcomes.
+
+    Success probability for action a in state s is
+    clamp(BASE_SUCCESS[a] - RISK_PER_STATE * s, 0.05, 0.95).
+    """
+
+    BASE_SUCCESS = (0.90, 0.95, 0.80, 0.95, 0.70)
+    MIN_SUCCESS = 0.05
+    MAX_SUCCESS = 0.95
+
+    def __init__(self, seed: Optional[int] = None):
+        self.rng = random.Random(SIMULATION_SEED if seed is None else seed)
+
+    def success_probability(self, action: int, state_number: int) -> float:
+        if action not in action_map:
+            return 0.0
+        base = self.BASE_SUCCESS[action]
+        return max(self.MIN_SUCCESS, min(self.MAX_SUCCESS, base - RISK_PER_STATE * state_number))
+
+    def execute(self, action: int, state_number: int) -> bool:
+        return self.rng.random() < self.success_probability(action, state_number)
+
+
+SIM_ENV = SimulationEnvironment()
+MIN_SUCCESS = SimulationEnvironment.MIN_SUCCESS
+MAX_SUCCESS = SimulationEnvironment.MAX_SUCCESS
+
+
 def symbolic_reasoning(state: State) -> Optional[int]:
     """Use symbolic reasoning to choose an action based on the state."""
     if state.state_number < 10:
@@ -210,14 +246,17 @@ def symbolic_reasoning(state: State) -> Optional[int]:
     return None
 
 
-def try_infect(ip: str) -> bool:
+def try_infect(ip: str, _state_number: int = 0,
+               environment: Optional[SimulationEnvironment] = None) -> bool:
     """Simulate infection by default; require explicit opt-in for live actions."""
     if not validate_ip(ip):
         logger.warning(f"Invalid target IP: {ip}")
         return False
     if not ALLOW_LIVE_ACTIONS:
-        logger.info(f"Simulated infection of {ip}")
-        return True
+        env = environment or SIM_ENV
+        success = env.execute(0, _state_number)
+        logger.info(f"Simulated infection of {ip}: {'success' if success else 'failure'}")
+        return success
     if REMOTE_SERVER == 'example.com':
         logger.error("Refusing live infection with default remote server")
         return False
@@ -241,7 +280,8 @@ def try_infect(ip: str) -> bool:
         logger.info(f"Live infection attempt completed for {ip}")
     return success
 
-def perform_self_healing(ip: str) -> bool:
+def perform_self_healing(ip: str, _state_number: int = 0,
+                         _environment: Optional[SimulationEnvironment] = None) -> bool:
     """Simulate self-healing without modifying files or restarting the process."""
     try:
         pid = os.getpid()
@@ -253,14 +293,18 @@ def perform_self_healing(ip: str) -> bool:
     return True
 
 
-def propagate(ip_range: List[str]) -> bool:
+def propagate(ip_range: List[str], state_number: int = 0,
+              environment: Optional[SimulationEnvironment] = None) -> bool:
     """Scan for vulnerable machines and attempt infection; simulated by default."""
     targets = [ip for ip in ip_range if validate_ip(ip)]
     if not targets:
         return False
     if not ALLOW_LIVE_ACTIONS:
-        logger.info(f"Simulated propagation across {len(targets)} targets")
-        return True
+        env = environment or SIM_ENV
+        success = env.execute(2, state_number)
+        logger.info(f"Simulated propagation across {len(targets)} targets: "
+                    f"{'success' if success else 'failure'}")
+        return success
 
     vulnerable_machines = []
     max_workers = min(MAX_SCAN_WORKERS, len(targets))
@@ -303,7 +347,8 @@ def is_vulnerable(ip: str) -> bool:
 
 
 
-def check_self_awareness(_ip: str) -> bool:
+def check_self_awareness(_ip: str, _state_number: int = 0,
+                         _environment: Optional[SimulationEnvironment] = None) -> bool:
     """Check if agent is aware of its own state/status."""
     try:
         mem_usage = psutil.Process(os.getpid()).memory_info().rss / (1024 * 1024)
@@ -316,7 +361,8 @@ def check_self_awareness(_ip: str) -> bool:
 
 
 
-def explore_environment(_ip: str) -> bool:
+def explore_environment(_ip: str, _state_number: int = 0,
+                        _environment: Optional[SimulationEnvironment] = None) -> bool:
     """Gather information about the local environment (example)."""
     try:
         hostname = socket.gethostname()
@@ -327,12 +373,21 @@ def explore_environment(_ip: str) -> bool:
         logger.error(f"Environment exploration error: {e}")
         return False
 
+def simulate_action(action_id: int, ip: str, state_number: int,
+                    environment: Optional[SimulationEnvironment], check_fn) -> bool:
+    """Combine a local read-only check with the seeded simulation outcome."""
+    healthy = check_fn(ip)
+    if ALLOW_LIVE_ACTIONS or not healthy:
+        return healthy
+    return (environment or SIM_ENV).execute(action_id, state_number)
+
+
 action_dispatch = {
     "try_infect": try_infect,
-    "perform_self_healing": perform_self_healing,
-    "propagate": lambda ip: propagate([ip]),
-    "check_self_awareness": check_self_awareness,
-    "explore_environment": explore_environment,
+    "perform_self_healing": lambda ip, sn, env=None: simulate_action(1, ip, sn, env, perform_self_healing),
+    "propagate": lambda ip, sn, env=None: propagate([ip], sn, env),
+    "check_self_awareness": lambda ip, sn, env=None: simulate_action(3, ip, sn, env, check_self_awareness),
+    "explore_environment": lambda ip, sn, env=None: simulate_action(4, ip, sn, env, explore_environment),
 }
 
 def update_state(state: State, action: int) -> State:
@@ -437,21 +492,64 @@ def curriculum_learning_setup(ip_range: List[str]) -> List[str]:
         sys.exit(1)
     return sorted(targets, key=lambda ip: (ipaddress.ip_address(ip).version, int(ipaddress.ip_address(ip))))
 
+def epsilon_for_episode(episode: int) -> float:
+    """GLIE exploration schedule with a configurable floor."""
+    return max(EPSILON_MIN, INITIAL_EXPLORATION_PROBABILITY * (EXPLORATION_DECAY ** episode))
+
+
+def step_size(state: State, action: int) -> float:
+    """Per-state-action Robbins-Monro step size based on visit counts."""
+    visits = Q_VISITS.get((state, action), 0)
+    return INITIAL_LEARNING_RATE / (1.0 + visits / ALPHA_SCALE)
+
+
+def initialize_state_q_values(q_table: Dict, state: State) -> Dict:
+    """Initialize Q-values for a state, seeding the symbolic rule as a small prior."""
+    if state not in q_table:
+        values = {a: 0.0 for a in action_map}
+        symbolic = symbolic_reasoning(state)
+        if symbolic is not None:
+            values[symbolic] = SYMBOLIC_PRIOR
+        q_table[state] = values
+    return q_table[state]
+
+
+def q_learning_update(q_table: Dict, state: State, action: int, reward: float,
+                      next_state: State, alpha: float, gamma: Optional[float] = None,
+                      terminal: bool = False):
+    """Apply the off-policy Q-learning Bellman update, with no bootstrap at terminal states."""
+    if gamma is None:
+        gamma = DISCOUNT_FACTOR
+    if state not in q_table:
+        initialize_state_q_values(q_table, state)
+    if not terminal and next_state not in q_table:
+        initialize_state_q_values(q_table, next_state)
+    target = reward if terminal else reward + gamma * max(q_table[next_state].values())
+    q_table[state][action] += alpha * (target - q_table[state][action])
+
+
 def choose_action(q_table, state, exploration_probability):
+    """Epsilon-greedy over Q-values, with LTM and symbolic rules as tie-breakers."""
     if np.random.rand() < exploration_probability:
         return random.choice(list(action_map.keys()))
 
+    q_values = q_table.get(state)
+    if q_values:
+        best_value = max(q_values.values())
+        candidates = [
+            a for a, v in q_values.items()
+            if math.isclose(v, best_value, rel_tol=1e-12, abs_tol=1e-12)
+        ]
+    else:
+        candidates = list(action_map.keys())
+
     best_ltm_action = long_term_memory.best_action(state)
-    if best_ltm_action is not None:
+    if best_ltm_action in candidates:
         return best_ltm_action
-
     symbolic_action = symbolic_reasoning(state)
-    if symbolic_action is not None:
+    if symbolic_action in candidates:
         return symbolic_action
-
-    if state in q_table and q_table[state]:
-        return max(q_table[state], key=q_table[state].get)
-    return random.choice(list(action_map.keys()))
+    return random.choice(candidates)
 
 def save_q_table(q_table: Dict, filepath: str = "q_table.json"):
     """Save Q-table atomically with restricted permissions."""
@@ -520,15 +618,18 @@ def load_q_table(filepath: str = "q_table.json") -> Dict:
         logger.error(f"Failed to load Q-table: {e}")
         return {}
 
-def take_action(action: int, ip: str, current_state: State) -> Tuple[float, State]:
+def take_action(action: int, ip: str, current_state: State,
+                environment: Optional[SimulationEnvironment] = None) -> Tuple[float, State]:
     """Take an action and return the reward and the next state."""
     next_state = update_state(current_state, action)
     action_name = action_map.get(action)
     if action_name:
         action_function = action_dispatch.get(action_name)
         if action_function:
-            success = action_function(ip)
+            success = action_function(ip, current_state.state_number, environment)
             reward = REWARD_SUCCESS if success else REWARD_FAILURE
+            if success and next_state.state_number >= MAX_STATE:
+                reward += GOAL_BONUS
             return reward, next_state
         logger.error(f"Action function '{action_name}' not found in dispatch table")
         return REWARD_FAILURE, next_state
@@ -544,8 +645,9 @@ def setup_training(payload_url: str, ip_range: List[str], load_model: bool = Fal
     return q_table, validated_ips
 
 def train_single_ip(q_table: Dict, ip: str, exploration_probability: float,
-                    max_steps: Optional[int] = None) -> Dict:
-    """Train the agent on a single IP address."""
+                    max_steps: Optional[int] = None, alpha: Optional[float] = None,
+                    environment: Optional[SimulationEnvironment] = None) -> Dict:
+    """Train the agent on a single IP address using off-policy Q-learning."""
     state = State(ip, 0)
     if max_steps is None:
         max_steps = MAX_STATE
@@ -554,22 +656,17 @@ def train_single_ip(q_table: Dict, ip: str, exploration_probability: float,
         if state.state_number >= MAX_STATE or not check_self_awareness(state.ip):
             break
 
-        if state not in q_table:
-            q_table[state] = {action: 0.0 for action in action_map}
-
+        initialize_state_q_values(q_table, state)
         action = choose_action(q_table, state, exploration_probability)
-        reward, next_state = take_action(action, state.ip, state)
+        reward, next_state = take_action(action, state.ip, state, environment)
+        initialize_state_q_values(q_table, next_state)
 
-        if next_state not in q_table:
-            q_table[next_state] = {a: 0.0 for a in action_map}
+        terminal = next_state.state_number >= MAX_STATE
+        current_alpha = alpha if alpha is not None else step_size(state, action)
+        q_learning_update(q_table, state, action, reward, next_state, current_alpha, terminal=terminal)
 
-        next_action = choose_action(q_table, next_state, exploration_probability)
-        q_table[state][action] += LEARNING_RATE * (
-            reward + DISCOUNT_FACTOR * q_table[next_state][next_action] - q_table[state][action]
-        )
-
+        Q_VISITS[(state, action)] = Q_VISITS.get((state, action), 0) + 1
         long_term_memory.store((state, action, reward, next_state))
-
         state = next_state
 
     return q_table
@@ -598,6 +695,10 @@ def main(ip_range, remote_server, port, payload_url, load_model: bool = False,
     global REMOTE_SERVER, PORT, ALLOW_LIVE_ACTIONS
     REMOTE_SERVER = remote_server
     PORT = port
+    Q_VISITS.clear()
+    SIM_ENV.rng = random.Random(SIMULATION_SEED)
+    random.seed(SIMULATION_SEED)
+    np.random.seed(SIMULATION_SEED)
     ALLOW_LIVE_ACTIONS = allow_live_actions or parse_bool(
         config.get('simulation', 'allow_live_actions', default=False)
     )
@@ -610,12 +711,10 @@ def main(ip_range, remote_server, port, payload_url, load_model: bool = False,
     except ValueError as e:
         logger.critical(f"Setup failed: {e}")
         sys.exit(1)
-    exploration_probability = INITIAL_EXPLORATION_PROBABILITY
-
     for episode in range(MAX_EPISODES):
+        exploration_probability = epsilon_for_episode(episode)
         q_table = train_episode(q_table, validated_ips, episode, exploration_probability)
 
-        exploration_probability *= EXPLORATION_DECAY
         logger.info(
             f"Episode {episode+1}/{MAX_EPISODES} completed. "
             f"Exploration probability: {exploration_probability:.4f}"

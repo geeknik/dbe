@@ -85,7 +85,7 @@ class TestCiAndLintGates(unittest.TestCase):
             self.assertEqual(line.count('"') % 2, 0, f'Unbalanced quotes: {line}')
         self.assertEqual(diagram.count('['), diagram.count(']'))
         self.assertEqual(diagram.count('{'), diagram.count('}'))
-        for token in ('ALLOW_LIVE_ACTIONS', 'choose_action', 'SARSA', 'download_payload'):
+        for token in ('ALLOW_LIVE_ACTIONS', 'choose_action', 'Q-learning', 'download_payload'):
             self.assertIn(token, diagram)
 
 

@@ -59,7 +59,7 @@ class TestTrainSingleIpTermination(unittest.TestCase):
         self.addCleanup(memory_patch.stop)
 
     @patch('main.check_self_awareness', return_value=True)
-    @patch('main.take_action', side_effect=lambda action, ip, state: (
+    @patch('main.take_action', side_effect=lambda action, ip, state, env=None: (
         main.REWARD_SUCCESS, main.update_state(state, action)
     ))
     @patch('main.choose_action', return_value=0)
@@ -81,7 +81,7 @@ class TestTrainSingleIpTermination(unittest.TestCase):
     def test_train_single_ip_bounds_steps_when_state_stalls(self, _choose, _aware):
         calls = []
 
-        def stalled_action(_action, _ip, state):
+        def stalled_action(_action, _ip, state, _env=None):
             calls.append(1)
             if len(calls) > 10:
                 raise AssertionError('train_single_ip exceeded max_steps')
@@ -123,7 +123,7 @@ class TestFailedActionLearning(unittest.TestCase):
         memory_patch.start()
         self.addCleanup(memory_patch.stop)
 
-    @patch('main.action_dispatch', {'try_infect': lambda ip: False})
+    @patch('main.action_dispatch', {'try_infect': lambda ip, state_number, environment=None: False})
     def test_take_action_returns_next_state_on_failure(self):
         state = main.State('192.168.1.1', 0)
 
@@ -142,14 +142,14 @@ class TestFailedActionLearning(unittest.TestCase):
 
     @patch('main.check_self_awareness', return_value=True)
     @patch('main.choose_action', return_value=0)
-    @patch('main.action_dispatch', {'try_infect': lambda ip: False})
+    @patch('main.action_dispatch', {'try_infect': lambda ip, state_number, environment=None: False})
     def test_failed_action_updates_q_table_and_memory(self, _aware, _choose):
         q_table = {}
 
         main.train_single_ip(q_table, '192.168.1.1', 0.0, max_steps=1)
 
         state = main.State('192.168.1.1', 0)
-        self.assertLess(q_table[state][0], 0)
+        self.assertLess(q_table[state][0], main.SYMBOLIC_PRIOR)
         self.assertEqual(len(main.long_term_memory.retrieve(state)), 1)
 
 

@@ -2,13 +2,17 @@ learning:
   max_episodes: 1000
   max_state: 10000
   learning_rate: 0.1
+  alpha_scale: 20
   discount_factor: 0.9
   initial_exploration_probability: 1.0
-  exploration_decay: 0.995
+  exploration_decay: 0.999
+  epsilon_min: 0.05
+  symbolic_prior: 1.0
 
 rewards:
   success: 10
   failure: -5
+  goal_bonus: 200
 
 memory:
   long_term_capacity: 1000
@@ -25,6 +29,8 @@ network:
 
 simulation:
   allow_live_actions: false
+  seed: 42
+  risk_per_state: 0.01
 
 payload:
   max_size_mb: 10
