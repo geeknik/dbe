@@ -38,6 +38,9 @@ class TestCiAndLintGates(unittest.TestCase):
         self.assertIn('python-lint', jobs)
         self.assertIn('python-tests', jobs)
         self.assertIn('rust', jobs)
+        lint_versions = jobs['python-lint']['strategy']['matrix']['python-version']
+        self.assertNotIn('3.9', lint_versions, 'Python 3.9 is unavailable on ubuntu-latest')
+        self.assertTrue(lint_versions)
 
         lint_run = '\n'.join(step.get('run', '') for step in jobs['python-lint']['steps'])
         self.assertIn('requirements.txt', lint_run)

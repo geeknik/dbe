@@ -430,7 +430,7 @@ fn take_action(
         match action {
             0 => try_infect(ip),
             1 => perform_self_healing(ip),
-            2 => propagate(&[ip.to_string()]),
+            2 => propagate(std::slice::from_ref(ip)),
             3 => check_self_awareness(ip),
             4 => explore_environment(ip),
             _ => false,
